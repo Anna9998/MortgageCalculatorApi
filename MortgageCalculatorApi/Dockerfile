@@ -5,9 +5,9 @@ EXPOSE 443
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
-COPY ["MortgageCalculatorApi.csproj", "./"]
+COPY ["MortgageCalculatorApi/MortgageCalculatorApi.csproj", "./"]
 RUN dotnet restore "./MortgageCalculatorApi.csproj"
-COPY . .
+COPY ["MortgageCalculatorApi/.", "./"]
 WORKDIR "/src/."
 RUN dotnet build "MortgageCalculatorApi.csproj" -c Release -o /app/build
 

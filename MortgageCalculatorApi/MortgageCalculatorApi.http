@@ -1,0 +1,6 @@
+@MortgageCalculatorApi_HostAddress = http://localhost:5007
+
+GET {{MortgageCalculatorApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

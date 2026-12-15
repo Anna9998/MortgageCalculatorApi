@@ -97,6 +97,16 @@
                 cursor: wait;
             }
 
+            button.secondary {
+                background: #fff;
+                color: #0b6b3a;
+                border: 2px solid #0b6b3a;
+            }
+
+                button.secondary:hover {
+                    background: #f4f8f3;
+                }
+
         .error {
             background: #ffe9e9;
             border: 1px solid #f3b9bb;
@@ -269,48 +279,46 @@
             <h3 id="schedTitle">График платежей</h3>
             <div class="scroll">
                 <table>
-                    <thead>
-                        <tr><th>Месяц</th><th>Платёж, ₽</th><th>Проценты, ₽</th><th>Основной долг, ₽</th><th>Остаток, ₽</th></tr>
-                    </thead>
+                    <thead><tr><th>Месяц</th><th>Платёж, ₽</th><th>Проценты, ₽</th><th>Основной долг, ₽</th><th>Остаток, ₽</th></tr></thead>
                     <tbody id="sched"></tbody>
                 </table>
             </div>
+            <button type="button" class="secondary" id="pdfBtn">Скачать PDF-отчёт</button>
         </div>
 
         <footer>Данные: внешний API Банка России (курсы и ключевая ставка) + собственный API расчёта ипотеки</footer>
     </div>
 
     <script>
-// Адрес сервера. Можно переопределить: index.html?api=https://localhost:7058
+"use strict";
+// Адрес сервера. Переопределение: index.html?api=https://localhost:7058
 const API = (new URLSearchParams(location.search).get("api")
           || "https://mortgagecalculatorapi.onrender.com").replace(/\/$/, "");
 
 const $ = id => document.getElementById(id);
 const nf0 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
 const nf2 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+let lastResult = null;
 
 // Подпись взноса меняется вместе с валютой
 $("currency").addEventListener("change", e => {
           $("downCur").textContent = "(в " + e.target.value + ")";
 });
 
-// Загрузка справочника программ (GET-запрос к API)
+// Справочник программ при старте (GET-запрос)
 fetch(API + "/api/Mortgage/programs")
           .then(r => r.ok ? r.json() : Promise.reject())
           .then(list => {
-            if (Array.isArray(list) && list.length) {
-              $("program").innerHTML = list
-                .map(p => `<option value="${p.name}">${p.title}</option>`).join("");
-            }
+            if (Array.isArray(list) && list.length)
+              $("program").innerHTML = list.map(p => `<option value="${p.name}">${p.title}</option>`).join("");
           })
-          .catch(() => { /* останутся три программы по умолчанию */ });
+          .catch(() => {});
 
-// Расчёт (POST-запрос к агрегатору платформы)
+// Расчёт (POST на агрегатор)
 $("form").addEventListener("submit", async e => {
           e.preventDefault();
           const btn = $("btn");
-          btn.disabled = true;
-          btn.textContent = "Расчёт…";
+          btn.disabled = true; btn.textContent = "Расчёт…";
           $("error").classList.add("hidden");
           $("result").classList.add("hidden");
 
@@ -332,11 +340,9 @@ $("form").addEventListener("submit", async e => {
               body: JSON.stringify(body)
             });
             const data = await res.json().catch(() => null);
-
             if (!res.ok) {
               const msg = data && data.errors ? data.errors.join("; ")
-                : data && data.error ? data.error
-                : "Сервер вернул код " + res.status;
+                : data && data.error ? data.error : "Сервер вернул код " + res.status;
               throw new Error(msg);
             }
             show(data);
@@ -347,28 +353,30 @@ $("form").addEventListener("submit", async e => {
             $("error").textContent = "Ошибка: " + text;
             $("error").classList.remove("hidden");
           } finally {
-            btn.disabled = false;
-            btn.textContent = "Рассчитать";
+            btn.disabled = false; btn.textContent = "Рассчитать";
           }
 });
 
 // Вывод результата и графика
 function show(d) {
           const r = d.mortgageResult;
+          const downRub = d.downPaymentInRubles ?? (d.priceInRubles - r.loanAmount);
+          const downOrig = d.originalDownPayment ?? parseFloat($("down").value);
+          const rate = d.exchangeRate ?? 1;
 
-          if (d.originalCurrency !== "RUB") {
+          if (d.originalCurrency && d.originalCurrency !== "RUB") {
             $("convert").textContent =
               nf0.format(d.originalAmount) + " " + d.originalCurrency + " × " +
-              nf2.format(d.exchangeRate) + " = " + nf0.format(d.priceInRubles) +
-              " ₽ (курс ЦБ РФ); взнос " + nf0.format(d.originalDownPayment) + " " +
-              d.originalCurrency + " = " + nf0.format(d.downPaymentInRubles) + " ₽";
+              nf2.format(rate) + " = " + nf0.format(d.priceInRubles) +
+              " ₽ (курс ЦБ РФ); взнос " + nf0.format(downOrig) + " " +
+              d.originalCurrency + " = " + nf0.format(downRub) + " ₽";
             $("convert").classList.remove("hidden");
           } else {
             $("convert").classList.add("hidden");
           }
 
           $("rPrice").textContent = nf0.format(d.priceInRubles) + " ₽";
-          $("rDown").textContent = nf0.format(d.downPaymentInRubles) + " ₽";
+          $("rDown").textContent = nf0.format(downRub) + " ₽";
           $("rLoan").textContent = nf0.format(r.loanAmount) + " ₽";
           $("rRate").textContent = r.rate + " %";
           $("rPay").textContent = nf2.format(r.monthlyPayment) + " ₽";
@@ -377,14 +385,57 @@ function show(d) {
           $("schedTitle").textContent = "График платежей (" + r.schedule.length + " мес.)";
           $("sched").innerHTML = r.schedule.map(row =>
             "<tr><td>" + row.month + "</td><td>" + nf2.format(row.payment) +
-            "</td><td>" + nf2.format(row.interest) +
-            "</td><td>" + nf2.format(row.principal) +
-            "</td><td>" + nf2.format(row.balance) + "</td></tr>"
-          ).join("");
+            "</td><td>" + nf2.format(row.interest) + "</td><td>" + nf2.format(row.principal) +
+            "</td><td>" + nf2.format(row.balance) + "</td></tr>").join("");
 
+          lastResult = d;
           $("result").classList.remove("hidden");
           $("result").scrollIntoView({ behavior: "smooth", block: "start" });
 }
+
+// Скачивание PDF
+$("pdfBtn").addEventListener("click", async () => {
+          if (!lastResult) return;
+          const btn = $("pdfBtn");
+          btn.disabled = true; btn.textContent = "Формируем PDF…";
+
+          const r = lastResult.mortgageResult;
+          const body = {
+            propertyPrice: lastResult.priceInRubles,
+            downPayment: lastResult.priceInRubles - r.loanAmount,
+            years: parseInt($("years").value, 10),
+            program: $("program").value,
+            rate: r.rate,
+            paymentType: $("pay").value,
+            sourceCurrency: lastResult.originalCurrency,
+            sourceAmount: lastResult.originalAmount,
+            sourceDownPayment: parseFloat($("down").value),
+            exchangeRate: lastResult.exchangeRate
+          };
+
+          try {
+            const res = await fetch(API + "/api/Mortgage/report/pdf", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body)
+            });
+            if (!res.ok) {
+              let msg = "Сервер вернул код " + res.status;
+              try { const e = await res.json(); msg = e.error || (e.errors && e.errors.join("; ")) || msg; } catch {}
+              throw new Error(msg);
+            }
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url; a.download = "mortgage_report.pdf"; a.click();
+            URL.revokeObjectURL(url);
+          } catch (err) {
+            $("error").textContent = "Ошибка PDF: " + err.message;
+            $("error").classList.remove("hidden");
+          } finally {
+            btn.disabled = false; btn.textContent = "Скачать PDF-отчёт";
+          }
+});
     </script>
 </body>
 </html>

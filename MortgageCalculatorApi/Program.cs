@@ -5,7 +5,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 
-// Swagger + XML-комментарии (ПР5). Включён всегда, в т.ч. на Render.
+// Swagger + XML-комментарии (ПР5). Включён всегда — работает и на Render,
+// чтобы можно было делать скриншоты документации в облаке.
 builder.Services.AddSwaggerGen(options =>
 {
     var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
@@ -14,14 +15,14 @@ builder.Services.AddSwaggerGen(options =>
         options.IncludeXmlComments(xmlPath);
 });
 
-// CORS: разрешаем запросы с Netlify (без этого фронтенд не достучится)
+// CORS: разрешаем запросы с Netlify (без этого фронтенд не достанется до API)
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
         policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
 });
 
-// сервисы
+// Сервисы
 builder.Services.AddSingleton<ProgramService>();
 builder.Services.AddSingleton<MortgageValidator>();
 builder.Services.AddSingleton<MortgageCalculator>();
@@ -31,7 +32,6 @@ builder.Services.AddSingleton<PdfReportService>();
 
 var app = builder.Build();
 
-// Swagger UI включён БЕЗ условия IsDevelopment — работает и в облаке
 app.UseSwagger();
 app.UseSwaggerUI();
 

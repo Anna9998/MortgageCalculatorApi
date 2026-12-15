@@ -5,8 +5,8 @@ using MortgageApi.Services;
 namespace MortgageApi.Controllers;
 
 /// <summary>
-/// Агрегатор платформы: конвертирует валюту через API ЦБ
-/// и передаёт результат в ипотечный калькулятор.
+/// Агрегатор платформы: конвертирует цену и взнос из валюты в рубли
+/// через API ЦБ и передаёт результат в ипотечный калькулятор.
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
@@ -33,12 +33,12 @@ public class PlatformController : ControllerBase
     }
 
     /// <summary>
-    /// Принимает стоимость в валюте, конвертирует в рубли и считает ипотеку.
+    /// Принимает цену и взнос в выбранной валюте, конвертирует в рубли и считает ипотеку.
     /// </summary>
     [HttpPost("calculate-mortgage")]
     public async Task<IActionResult> CalculateMortgage([FromBody] PlatformRequest request)
     {
-        // 1. Базовые проверки входных данных
+        // 1. Базовые проверки
         var errors = new List<string>();
         if (request.Amount <= 0)
             errors.Add("Стоимость должна быть больше 0");
@@ -46,39 +46,41 @@ public class PlatformController : ControllerBase
             errors.Add("Укажите валюту (RUB, USD, EUR)");
         if (request.Years < 1 || request.Years > 30)
             errors.Add("Срок кредита должен быть от 1 до 30 лет");
+        if (request.DownPayment < 0)
+            errors.Add("Первоначальный взнос не может быть отрицательным");
+        if (request.DownPayment >= request.Amount)
+            errors.Add("Первоначальный взнос должен быть меньше стоимости");
         if (errors.Count > 0)
             return BadRequest(new { errors });
 
         try
         {
-            // 2. Конвертация валюты в рубли (вызов внешнего API ЦБ)
+            // 2. Один курс ЦБ для обеих сумм
             string currency = request.Currency.ToUpper();
             decimal exchangeRate = 1m;
-            decimal priceInRub = request.Amount;
-
             if (currency != "RUB")
-            {
                 exchangeRate = await _currency.GetRateToRubAsync(currency);
-                priceInRub = Math.Round(request.Amount * exchangeRate, 2);
-            }
 
-            // 3. Собираем запрос для калькулятора с реальной ценой в рублях
+            decimal priceInRub = Math.Round(request.Amount * exchangeRate, 2);
+            decimal downInRub = Math.Round(request.DownPayment * exchangeRate, 2);
+
+            // 3. Запрос для калькулятора — уже в рублях
             var mortgageRequest = new MortgageRequest
             {
                 PropertyPrice = priceInRub,
-                DownPayment = request.DownPayment,
+                DownPayment = downInRub,
                 Years = request.Years,
                 Program = request.Program ?? "Market",
                 Rate = request.Rate,
                 PaymentType = request.PaymentType ?? "Annuity"
             };
 
-            // 4. Теперь проверяем полные данные (взнос vs стоимость и т.д.)
+            // 4. Полная проверка в рублях
             var validationErrors = _validator.Validate(mortgageRequest);
             if (validationErrors.Count > 0)
                 return BadRequest(new { errors = validationErrors });
 
-            // 5. Определяем ставку
+            // 5. Ставка
             decimal rate;
             if (mortgageRequest.Rate.HasValue)
             {
@@ -91,16 +93,18 @@ public class PlatformController : ControllerBase
                 rate = keyRate + program.Surcharge;
             }
 
-            // 6. Расчёт ипотеки (собственное API)
+            // 6. Расчёт
             var result = _calculator.Calculate(mortgageRequest, rate);
 
-            // 7. Объединённый ответ: данные конвертации + расчёт
+            // 7. Объединённый ответ
             return Ok(new
             {
                 originalAmount = request.Amount,
+                originalDownPayment = request.DownPayment,
                 originalCurrency = currency,
                 exchangeRate,
                 priceInRubles = priceInRub,
+                downPaymentInRubles = downInRub,
                 mortgageResult = result
             });
         }
@@ -118,7 +122,7 @@ public class PlatformRequest
     public decimal Amount { get; set; }
     /// <summary>Валюта: RUB, USD, EUR</summary>
     public string Currency { get; set; } = "RUB";
-    /// <summary>Первоначальный взнос в рублях</summary>
+    /// <summary>Первоначальный взнос В ТОЙ ЖЕ валюте, что и стоимость</summary>
     public decimal DownPayment { get; set; }
     /// <summary>Срок в годах</summary>
     public int Years { get; set; }

@@ -64,4 +64,40 @@ public class CurrencyService
         //    делим, чтобы получить цену за 1 единицу
         return Math.Round(value / nominal, 4);
     }
+    /// <summary>
+    /// Возвращает курсы всех валют к рублю.
+    /// </summary>
+    public async Task<Dictionary<string, decimal>> GetAllRatesAsync()
+    {
+        byte[] bytes = await _http.GetByteArrayAsync(
+            "https://www.cbr.ru/scripts/XML_daily.asp");
+
+        string xml = Encoding.Latin1.GetString(bytes);
+        XDocument doc = XDocument.Parse(xml);
+
+        var rates = new Dictionary<string, decimal>();
+
+        foreach (var valute in doc.Descendants("Valute"))
+        {
+            string code = valute.Element("CharCode")?.Value.Trim().ToUpper() ?? "";
+            if (string.IsNullOrEmpty(code)) continue;
+
+            string nominalText = valute.Element("Scale")?.Value
+                ?? valute.Element("Nominal")?.Value
+                ?? "1";
+
+            string valueText = (valute.Element("Value")?.Value ?? "")
+                .Replace(',', '.');
+
+            if (string.IsNullOrEmpty(valueText)) continue;
+
+            decimal value = decimal.Parse(valueText, CultureInfo.InvariantCulture);
+            decimal nominal = decimal.Parse(nominalText, CultureInfo.InvariantCulture);
+            if (nominal == 0) nominal = 1;
+
+            rates[code] = Math.Round(value / nominal, 4);
+        }
+
+        return rates;
+    }
 }

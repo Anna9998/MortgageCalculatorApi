@@ -54,4 +54,23 @@ public class CurrencyController : ControllerBase
             return StatusCode(503, new { error = ex.Message });
         }
     }
+
+    /// <summary>
+    /// Возвращает курсы всех доступных валют к рублю.
+    /// </summary>
+    /// <response code="200">Курсы получены</response>
+    /// <response code="503">Сервис ЦБ недоступен</response>
+    [HttpGet("rates")]
+    public async Task<IActionResult> GetAllRates()
+    {
+        try
+        {
+            var rates = await _currency.GetAllRatesAsync();
+            return Ok(new { date = DateTime.Today, rates });
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(503, new { error = ex.Message });
+        }
+    }
 }
